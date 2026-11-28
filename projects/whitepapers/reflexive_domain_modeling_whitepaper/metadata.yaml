@@ -1,0 +1,79 @@
+---
+title: "Reflexive Domain Modeling: An Organizational Digital Twin for Coherence Validation"
+subtitle: "High-Resolution, Type-Strict Models with Automated Impact Propagation"
+authors:
+  - name: Ryan Wold
+    affiliation: Civic Studio
+    email: ryan@civic.studio
+date: \today
+abstract: |
+  Modern software systems operate within complex organizational contexts where code,
+  data models, business processes, personas, and compliance requirements must maintain
+  coherence. Yet these elements exist as disconnected artifacts with weak correspondence,
+  making it impossible to systematically understand how changes in one domain affect others.
+  We present a reflexive domain modeling framework that implements an organizational digital
+  twin—a high-resolution, formally structured representation of the organizational domain
+  with explicit, typed correspondences between elements. When a persona is added, a data
+  model changes, or a process evolves, the system automatically propagates impacts across
+  related components, surfacing inconsistencies and generating actionable feedback. Through
+  three concrete scenarios and a case study identifying 42 critical inconsistencies, we
+  demonstrate how increasing domain model resolution and type strictness enables automated
+  coherence checking that spans code, databases, UIs, process models, and organizational
+  structures. The key innovation is treating the organizational domain as a reflexive system
+  with checks and balances that naturally maintain correspondence as systems evolve.
+keywords:
+  - digital twins
+  - organizational modeling
+  - domain modeling
+  - reflexive systems
+  - type systems
+  - business process management
+  - BPMN
+  - software architecture
+  - model-driven engineering
+  - impact analysis
+arxiv:
+  category: cs.SE  # Software Engineering
+  comment: "Whitepaper on persona-driven testing framework"
+# Bibliography settings
+bibliography: references.bib
+csl: ieee.csl  # Citation style (IEEE, ACM, APA, etc.)
+link-citations: true
+# Document settings
+documentclass: article
+classoption:
+  - 11pt
+papersize: letter
+geometry:
+  - margin=1in
+# Formatting
+indent: true
+linestretch: 1.15
+numbersections: true
+toc: false  # Table of contents
+lof: false  # List of figures
+lot: false  # List of tables
+# PDF metadata
+subject: "Computer Science"
+lang: en-US
+# LaTeX packages
+header-includes: |
+  \usepackage{amsmath}
+  \usepackage{amssymb}
+  \usepackage{graphicx}
+  \usepackage{booktabs}
+  \usepackage{algorithm}
+  \usepackage{algorithmic}
+  \usepackage{hyperref}
+  \hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+    citecolor=blue
+  }
+  \usepackage{etoolbox}
+  \makeatletter
+  \patchcmd{\subtitle}{\par {\large #1 \par}}{\par\vspace{1.25\baselineskip}{\large #1 \par}}{}{}
+  \makeatother
+---

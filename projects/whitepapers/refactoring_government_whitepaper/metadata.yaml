@@ -1,0 +1,42 @@
+---
+title: "Refactoring Government"
+subtitle: "Inputs, Outputs, and the Work of Reaching Everyone · Version 0.2.0 draft for review"
+authors:
+  - name: Ryan Wold
+    affiliation: Civic Studio
+    email: ryan@civic.studio
+date: "November 10, 2026"
+abstract: |
+  Government is usually asked to do more with less, and "less" is usually read as fewer people. This paper takes a different view of the same pressure. Looking across the whole of US government, not one agency at a time, its breadth and duplication are also a stabilizing fabric: they spread employment, purchasing and presence into every county, and much of what looks like waste is also someone's salary. Public jobs behave as a systemic attractor that modernization efforts run into when they are sold on headcount savings. We propose refactoring instead: preserve government's capabilities, including employment, while changing its structure. We follow government's inputs and outputs, extend accounting practices to the digital assets government now runs on, and trace responsibility past the org chart into duties, tasks and process models that can be checked for coherence. We then propose a performance target, service saturation, the share of each eligible population that is served or has knowingly opted out, and argue that incentives should reward reaching everyone eligible rather than rationing by friction. That target is newly practical. Most eligibility is simple logic, rules engines have made it cheap to evaluate, and each resident's own stack of governments and set of attributes can now be computed. Government can shrink in headcount and grow in coordination, provided the people who remain are pointed at the work of reach.
+keywords:
+  - public administration
+  - service design
+  - government workforce
+  - digital assets
+  - public sector accounting
+  - eligibility
+  - service saturation
+  - cybernetics
+documentclass: article
+classoption:
+  - 11pt
+papersize: letter
+geometry:
+  - margin=1in
+indent: true
+linestretch: 1.15
+numbersections: true
+toc: false
+subject: "Public Administration"
+lang: en-US
+header-includes: |
+  \usepackage{graphicx}
+  \usepackage{booktabs}
+  \usepackage{hyperref}
+  \usepackage{xurl}
+  \hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue
+  }
+---
