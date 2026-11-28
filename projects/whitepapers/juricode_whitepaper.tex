@@ -1,0 +1,500 @@
+\documentclass[11pt,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{natbib}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=false,
+  frame=single,
+  backgroundcolor=\color{gray!5},
+  rulecolor=\color{gray!30},
+  columns=flexible,
+  keepspaces=true,
+  showstringspaces=false,
+  linewidth=\columnwidth
+}
+
+\tolerance=1000
+\emergencystretch=1em
+\setlength{\columnsep}{1.5em}
+
+\newcommand{\papertitle}{Juricode: A Spatial Index of Governance}
+\newcommand{\papersubtitle}{An Approach to Resolving Any U.S. Address to Its Governing Jurisdictions}
+\newcommand{\paperversion}{0.3.1}
+\newcommand{\paperstatus}{Draft for review}
+\newcommand{\paperdate}{November 10, 2026}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!70!black,
+  citecolor=blue!70!black,
+  urlcolor=blue!70!black,
+  pdftitle={\papertitle},
+  pdfauthor={Ryan Wold},
+  pdfsubject={Whitepaper},
+  pdfkeywords={Juricode, governance, geospatial, civic technology, PostGIS}
+}
+
+\title{\textbf{\papertitle} \\[0.5em]
+\large \papersubtitle}
+
+\author{
+  Ryan Wold \\
+  \texttt{jurisdictional.org}
+}
+\date{\small Version \paperversion\ \textbar\ \paperstatus\ \textbar\ \paperdate}
+
+\begin{document}
+
+\twocolumn[
+  \maketitle
+  \begin{center}
+  \begin{minipage}{0.9\textwidth}
+  \textbf{Abstract.}
+  This work started with a user-centered design question: ``who is my government?''
+  The question reflects a common mental model, in which government is one thing, with no distinction between federal and local.
+  In practice, any address in the United States is governed by multiple overlapping jurisdictions.
+  Existing systems usually answer only one part of that question, such as election district, tax jurisdiction, or Census geography.
+  Juricode is the result: a spatial index that resolves an address to an ordered set of the jurisdictions that govern that point.
+  The model combines geocoding, authoritative boundary data, and spatial intersection, and it keys every layer by Census GEOID and, wherever one exists, by Open Civic Data division identifier.
+  The result is a reusable lookup layer for resident-facing civic tools, service routing, AI assistants that need structured jurisdiction context, and journalism and research.
+  A live implementation returns eleven layers for an example address in Vacaville, California.
+  Special districts are its largest open gap: all 39,555 counted by the 2022 Census of Governments are listed, but none yet has a boundary.
+  \end{minipage}
+  \end{center}
+  \vspace{1.5em}
+]
+
+\section{Purpose}
+
+Government authority is geographic, but most civic systems expose only one layer of that authority at a time.
+A resident may need to know the city, county, school district, congressional district, and special districts that apply to the same address.
+Those layers are real, but they are usually stored and surfaced separately.
+
+Juricode is meant to solve that lookup problem directly.
+It gives a single answer to a simple user question: ``who is (all) my government at this address?''
+
+\section{Working Definition}
+
+\textbf{Juricode} is the complete ordered set of jurisdictional boundaries that govern a specific geographic point.
+
+A Juricode requires two inputs:
+
+\begin{enumerate}
+  \item a geocode: the latitude and longitude of the point
+  \item a boundary dataset covering the jurisdiction types of interest
+\end{enumerate}
+
+An address is the usual starting point, but it is a precursor rather than a requirement.
+Any source of coordinates works, such as the location a browser reports.
+
+The lookup is a spatial containment query: every jurisdiction whose boundary contains the point belongs to the result.
+Appendix~\ref{app:formal} states this in set notation.
+
+The result is ordered from broadest to most local, for example: federal, state, congressional district, county, municipal, and then more local districts as available.
+The order is partial rather than strict.
+Congressional, state senate and state assembly districts all sit between the state and the county without containing one another, so the order ranks levels, not every pair of layers.
+
+For a typical U.S.\ residential address, the result is a set of jurisdictional layers and their public entities.
+
+\section{Why a Jurisdiction Index Is Needed}
+
+The original question was basic: ``who is my government?''
+The starting assumption is that people hold a singular mental model of Government, with a capital G.
+The structural reality is federated, decentralized, and localized by design, which also implies coordination costs.
+Jurisdictional, the application that provides Juricode, lowers those costs so that residents and public agencies can coordinate and collaborate more readily.
+
+Existing lookup systems each answer part of the question, and each is typically scoped to a relatively narrow use case.
+Table~\ref{tab:comparison} in Appendix~\ref{app:related} compares them.
+Juricode provides the common spatial layer underneath them.
+
+\section{Data and Resolution Model}
+
+\subsection{Data Sources}
+
+Juricode depends on boundary and administrative data from authoritative, accurate sources.
+That is the requirement.
+
+In the Jurisdictional implementation, the Census Bureau meets it: TIGER/Line shapefiles \citep{tiger} supply the boundaries.
+CISA .gov registry data \citep{cisa-dotgov}, state and local boundary datasets, and curated local contributions with provenance add to that base.
+
+\subsection{Jurisdiction Record}
+
+At minimum, each jurisdiction record should include, in this order:
+
+\begin{enumerate}
+  \item a name
+  \item a jurisdiction level
+  \item a stable identifier such as \texttt{geoid} where available
+  \item a shape: the outline of the area the jurisdiction covers
+  \item a parent reference where hierarchy is known
+\end{enumerate}
+
+\subsection{Identifiers}
+
+Each layer is identified by its Census GEOID together with its level, since the same GEOID digits can recur at different levels.
+Each layer also carries its Open Civic Data division identifier (OCD-ID) wherever one exists \citep{ocd-division-ids,ocdep2}, for example \path{ocd-division/country:us/state:ca/county:solano}.
+An OCD-ID names a territory and needs no boundary file, so it complements the boundary rather than replacing it.
+
+Special districts are the exception.
+The Open Civic Data repository lists only a few dozen, so Jurisdictional keys them by their Census of Governments unit identifier \citep{census-gov-units}.
+
+\subsection{Spatial Query}
+
+In a PostGIS implementation \citep{postgis}, the core lookup is straightforward:
+
+\begin{lstlisting}[language=SQL]
+SELECT *
+FROM jurisdictions
+WHERE ST_Contains(
+  shape,
+  ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)
+)
+ORDER BY level_rank;
+\end{lstlisting}
+
+\noindent Here \texttt{level\_rank} is a numeric rank for each level, from federal down to the most local district, so the stack sorts by authority rather than alphabetically.
+
+\subsection{Pipeline}
+
+The operational pipeline is:
+
+\begin{enumerate}
+  \item obtain a geocode, from an address or directly from a device
+  \item intersect the point with jurisdiction boundaries
+  \item order the results by level
+  \item serialize the results for downstream use
+\end{enumerate}
+
+This turns fragmented boundary datasets into a single reusable answer.
+
+\section{Visualization}
+
+Juricode is easier to understand when rendered as a stack rather than a flat list.
+Each boundary occupies a distinct layer of governance, so the model lends itself to vertical display.
+
+In the current visualization:
+
+\begin{enumerate}
+  \item the queried point is marked by a vertical reference line
+  \item each jurisdiction boundary is drawn at a separate depth
+  \item the layers are labeled by name and level
+  \item the stack can be viewed from an oblique angle to show hierarchy clearly
+\end{enumerate}
+
+\medskip\noindent\begin{minipage}{\columnwidth}
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/juricode_layered_view_1.png}
+\captionof{figure}{Layered view for 300 Hemlock St, Vacaville, California, from an early build showing three layers.}
+\label{fig:juricode-layered-view-1}
+\end{minipage}\medskip
+
+The purpose of the visualization is explanatory.
+It helps a resident or staff user see that multiple governments apply to the same location at the same time.
+
+\medskip\noindent\begin{minipage}{\columnwidth}
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/juricode_layered_view_2.png}
+\captionof{figure}{The same early view for a second address: 400 Broad St, Seattle, Washington.}
+\label{fig:juricode-layered-view-2}
+\end{minipage}\medskip
+
+\section{API and Output Shape}
+
+Juricode can be exposed through a simple lookup endpoint:
+
+\begin{lstlisting}
+GET https://jurisdictional.org/api/v1/juricode?address=300+Hemlock+St+Vacaville+CA
+\end{lstlisting}
+
+\noindent The response gives the geocoded point and the ordered list of jurisdictions:
+
+\begin{lstlisting}
+{
+  "data": {
+    "address": "300 Hemlock St Vacaville CA",
+    "latitude": 38.3649399,
+    "longitude": -121.9999297,
+    "jurisdictions": [
+      {"level": "federal",
+       "name": "United States of America",
+       "geoid": "US",
+       "ocd_id": "ocd-division/country:us"},
+      {"level": "state",
+       "name": "California",
+       "geoid": "06",
+       "ocd_id": "ocd-division/country:us/state:ca"},
+      {"level": "county",
+       "name": "Solano",
+       "geoid": "06095",
+       "ocd_id": "ocd-division/country:us/state:ca/county:solano"},
+      ...
+    ]
+  }
+}
+\end{lstlisting}
+
+At this address the live endpoint returns eleven layers, each with a GEOID and an OCD-ID:
+
+\begin{enumerate}
+  \setlength{\itemsep}{0pt}
+  \item United States of America
+  \item California
+  \item State Board of Equalization District~1
+  \item Congressional District~4
+  \item State Senate District~3
+  \item Assembly District~11
+  \item Solano County
+  \item Solano County Supervisorial District~4
+  \item Vacaville
+  \item Vacaville City Council District~5
+  \item Vacaville Unified School District
+\end{enumerate}
+
+The same stack can be explored as layers at \url{https://civic.bot/explore?address=300+Hemlock+St\%2C+Vacaville\%2C+CA}.
+
+The lookup returns the full governing stack in a predictable order.
+
+\section{Practical Uses}
+
+\textbf{Resident lookup.}
+Juricode can support a direct answer to the question ``who is my government?''
+A resident enters an address, or shares a location, and receives the governing jurisdictions tied to it.
+
+\textbf{Service discovery and routing.}
+Many public questions are jurisdiction questions in disguise.
+A request about a permit, benefit, license, or complaint often depends on which government has authority at that location.
+Juricode can provide the routing layer for those services.
+
+
+\textbf{AI-assisted civic tools.}
+An AI system can use Juricode as a structured lookup before answering downstream questions about representation, service availability, or local process.
+The value is that the jurisdiction context becomes inspectable and machine-readable.
+
+\textbf{Journalism and research.}
+Reporters and researchers often work across many governments at once.
+Juricode gives them a consistent way to identify the governments behind a place.
+That supports accountability tools, comparison tools, and better data and information tools in general.
+
+\section{Coverage}
+
+Coverage is measured against the 2022 Census of Governments \citep{census-gov-units}, which counted 90,888 governments.
+The figures below come from the Jurisdictional implementation, checked November 10, 2026.
+
+\begin{table}[ht]
+\centering
+\caption{Governments held, against the 2022 Census of Governments}
+\label{tab:coverage}
+\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Type} & \textbf{Census 2022} & \textbf{Held} \\
+\midrule
+County & 3,031 & 3,031 \\
+Municipal & 19,491 & 19,396 \\
+Township & 16,214 & 16,167 \\
+Special district & 39,555 & 39,555 listed \\
+School district & 12,546 & not yet classified \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Special districts are listed with their county and Census function, and 11,278 have a website on record; none has a boundary yet, so none can appear in a point lookup.
+School district boundaries come from TIGER/Line and do appear in the stack, but they are not yet counted as governments, because the Census counts only independent school systems and dependence is not yet recorded for 5,893 of them.
+OCD-IDs are carried for all 56 states and territories, 3,167 of 3,235 counties, 441 of 444 congressional districts, and 19,380 of 32,531 places.
+The place share is lower because about 12,500 of those places are Census-designated places, which are statistical areas rather than governments and have no OCD-ID.
+
+\section{Limits}
+
+Juricode is useful, but it has limitations.
+
+\begin{itemize}
+  \item If the boundary data is incomplete or wrong, the result will be incomplete or wrong.
+  \item If an address geocodes inaccurately, the jurisdiction stack may also be wrong.
+  \item Special districts are not yet in the stack: they are listed, but their boundaries are still to be sourced, mostly from state and county records such as California's LAFCo maps.
+  \item Jurisdiction boundaries change over time through annexation, redistricting, and other legal events.
+\end{itemize}
+
+These are implementation limits.
+They define the quality controls the system needs.
+
+\section{Data Maintenance}
+
+Jurisdictions change.
+Cities annex land, districts are redrawn after each census, and governments form, merge, and dissolve.
+A Juricode is as current as the data behind it, so maintenance is part of the model.
+
+The requirement has three parts:
+
+\begin{enumerate}
+  \item every record names its source and the date of that source
+  \item each source is checked again as often as it publishes
+  \item every change is recorded with its evidence, who proposed it, and who reviewed it
+\end{enumerate}
+
+In the Jurisdictional implementation, the Census Bureau sets the cycle: TIGER/Line boundaries are published each year, and the Census of Governments every five years.
+Between releases, changes arrive as contributions.
+Each contribution names its source, is reviewed before it is published, and stays on the record afterward.
+Coverage is measured daily against the Census of Governments, so each gap is visible as a count.
+
+\section{Conclusion}
+
+Juricode serves a practical civic use case.
+It treats the full jurisdictional stack for an address as a first-class lookup object.
+With authoritative boundaries, geocoding, and spatial intersection, it returns the governing context for any point, as complete as the boundary data behind it.
+
+That makes Juricode useful as resident-facing civic infrastructure, as a routing layer for public services, and as a common spatial key across federated governments.
+
+\appendix
+
+\section{Related Work}
+\label{app:related}
+
+\begin{table}[ht]
+\centering
+\caption{Existing location lookup systems and their limits}
+\label{tab:comparison}
+\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.22\columnwidth}>{\raggedright\arraybackslash}p{0.34\columnwidth}>{\raggedright\arraybackslash}p{0.36\columnwidth}@{}}
+\toprule
+\textbf{System} & \textbf{Resolves} & \textbf{Does not resolve} \\
+\midrule
+Election systems & Voting districts & Broader jurisdiction context \\
+Census geocoder & FIPS, Census geographies & Full governing stack \\
+Google Civic & OCD-IDs for an address (officials until 2025) & Agencies, special districts \\
+Tax services & Tax districts, rates & Non-tax governance \\
+311 systems & Local service entry & County, state, federal context \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The \textbf{Census TIGER/Line Program} \citep{tiger} and the Census geocoder provide core geographic reference data and address-to-geography lookup, but not a complete governing stack.
+
+The \textbf{2022 Census of Governments} \citep{census-gov-units} is the reference count of U.S. governments and the source of Jurisdictional's special-district list.
+
+\textbf{Your Own Democracy}, associated with Gong Szeto's Buckminster Fuller Institute work, focused on political engagement and participation rather than address-to-jurisdiction lookup \citep{cooperrider-yod}.
+
+\textbf{DemocracyMap}, an earlier project of Philip Ashlock and the author, addressed a similar user need by helping people identify civic entities tied to an address \citep{ashlock-democracymap,civicagency-democracymap}.
+Juricode narrows that broader civic-information problem to a reusable spatial index.
+
+\textbf{OpenStates} \citep{openstates}, founded and long led by James Turk, provides strong state legislative coverage, but not the full multi-level jurisdiction stack.
+
+\textbf{Popolo} \citep{popolo}, authored by James McKinney, standardizes government entities and relationships, but not point-to-boundary resolution.
+
+The \textbf{Open Civic Data} project \citep{ocd-division-ids,ocdep2} maintains the division identifiers Juricode carries.
+It publishes identifiers, not boundaries, and it lists few special districts.
+
+\textbf{Cicero} \citep{cicero}, now offered by Melissa, matches an address to legislative districts and the officials who represent them at national, state and local levels.
+Its focus is representation; Juricode's is the full set of governments and their identifiers.
+
+The \textbf{Google Civic Information API} \citep{google-civic} resolved addresses to elected officials until its Representatives endpoints were retired in April 2025 \citep{google-civic-turndown}.
+Its \texttt{divisionByAddress} method still returns OCD-IDs for an address, but not the broader jurisdiction layer needed for agencies, services, and special districts.
+
+\textbf{Tax jurisdiction platforms} such as Avalara, Vertex, and Sovos resolve addresses to tax districts and rates, but are limited to tax compliance use cases.
+
+\section{Formal Statement}
+\label{app:formal}
+
+This formalization was contributed by an AI assistant during editing.
+It restates the working definition in set notation for readers who prefer one.
+
+\begin{equation}
+  \text{Juricode}(p) = \bigl\{ J \in \mathcal{J} \;\big|\; \texttt{Contains}(J_b,\; p) \bigr\}
+\end{equation}
+
+\noindent where $p$ is the geocoded point, $\mathcal{J}$ is the set of jurisdiction records, and $J_b$ is the stored boundary for jurisdiction $J$.
+When the lookup starts from an address $a$, the point is $p = \texttt{Geo}(a)$.
+
+\bibliographystyle{plainnat}
+
+{\small\sloppy
+\begin{thebibliography}{14}
+
+\bibitem[{Census Bureau(2024)}]{census-gov-units}
+U.S.\ Census Bureau.
+\newblock \textit{2022 Census of Governments: Organization}.
+\newblock U.S.\ Department of Commerce, 2024.
+
+\bibitem[{Census Bureau(2023)}]{tiger}
+U.S.\ Census Bureau.
+\newblock \textit{TIGER/Line Shapefiles}, 2023.
+\newblock \url{https://www.census.gov/geographies/mapping-files/}
+
+\bibitem[{CISA(2024)}]{cisa-dotgov}
+Cybersecurity and Infrastructure Security Agency.
+\newblock \textit{.gov Registry Data}, 2024.
+\newblock \url{https://github.com/cisagov/dotgov-data}
+
+\bibitem[{PostGIS Project(2024)}]{postgis}
+PostGIS Project.
+\newblock \textit{PostGIS---Spatial and Geographic Objects for PostgreSQL}, 2024.
+\newblock \url{https://postgis.net/}
+
+\bibitem[{Google(2024)}]{google-civic}
+Google.
+\newblock \textit{Civic Information API}, 2024.
+\newblock \url{https://developers.google.com/civic-information}
+
+\bibitem[{Google(2024b)}]{google-civic-turndown}
+Google Civic Information API team.
+\newblock \textit{Notice of Turndown of the Representatives API}, 2024.
+\newblock \url{https://groups.google.com/g/google-civicinfo-api/c/9fwFn-dhktA}
+
+\bibitem[{Open Civic Data(2026)}]{ocd-division-ids}
+Open Civic Data.
+\newblock \textit{ocd-division-ids: Open Civic Data Division Identifiers}, 2026.
+\newblock Commit \texttt{d3ab4ae}. \url{https://github.com/opencivicdata/ocd-division-ids}
+
+\bibitem[{Open Civic Data(2014)}]{ocdep2}
+Open Civic Data.
+\newblock \textit{OCDEP 2: Division Identifiers}, 2014.
+\newblock \url{https://open-civic-data-docs.readthedocs.io/en/latest/proposals/0002.html}
+
+\bibitem[{Melissa(2024)}]{cicero}
+Melissa.
+\newblock \textit{Cicero API}, 2024.
+\newblock \url{https://cicero.azavea.com/docs}
+
+\bibitem[{Ashlock(2013)}]{ashlock-democracymap}
+Ashlock, P.
+\newblock \textit{The Biggest Failure of Open Data in Government}, 2013.
+\newblock \href{https://blog.okfn.org/2013/03/15/the-biggest-failure-of-open-data-in-government/}{Open Knowledge Foundation article}
+
+\bibitem[{Civic Agency(n.d.)}]{civicagency-democracymap}
+Civic Agency.
+\newblock \textit{DemocracyMap}, n.d.
+\newblock \url{https://www.civicagency.org/projects/}
+
+\bibitem[{Open States(2024)}]{openstates}
+Open States.
+\newblock \textit{Open States: Making State-Level Government More Accessible}, 2024.
+\newblock \url{https://openstates.org/}
+
+\bibitem[{Cooperrider(2009)}]{cooperrider-yod}
+Cooperrider, M.
+\newblock \textit{``Your Own Democracy'' and Government 2.0 Platforms}, 2009.
+\newblock \href{https://blog.p2pfoundation.net/your-own-democracy-and-government-20-platforms/}{P2P Foundation article}
+
+\bibitem[{Popolo Project(2014)}]{popolo}
+Popolo Project.
+\newblock \textit{Popolo: International Open Government Data Specifications}, 2014.
+\newblock \url{https://www.popoloproject.com/}
+
+\end{thebibliography}
+}
+
+\end{document}

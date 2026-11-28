@@ -1,0 +1,550 @@
+\documentclass[11pt,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{natbib}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=false,
+  frame=single,
+  backgroundcolor=\color{gray!5},
+  rulecolor=\color{gray!30},
+  columns=flexible,
+  keepspaces=true,
+  showstringspaces=false,
+  linewidth=\columnwidth
+}
+
+\tolerance=1000
+\emergencystretch=1em
+\setlength{\columnsep}{1.5em}
+
+\newcommand{\papertitle}{GeoWebDNS and Service Location Resolution}
+\newcommand{\papersubtitle}{Routing Requests to the Correct Endpoint, Provider, Office, and Channel}
+\newcommand{\paperversion}{0.1.1}
+\newcommand{\paperstatus}{Draft for publication}
+\newcommand{\paperdate}{March 15, 2026}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!70!black,
+  citecolor=blue!70!black,
+  urlcolor=blue!70!black,
+  pdftitle={\papertitle},
+  pdfauthor={Ryan Wold},
+  pdfsubject={Whitepaper},
+  pdfkeywords={GeoWebDNS, service location resolution, DNS, geospatial routing, civic technology}
+}
+
+\title{\textbf{\papertitle} \\[0.5em]
+\large \papersubtitle}
+
+\author{
+  Ryan Wold \\
+  \texttt{jurisdictional.org}
+}
+
+\date{\small Version \paperversion\ \textbar\ \paperstatus\ \textbar\ \paperdate}
+
+\begin{document}
+
+\twocolumn[
+  \maketitle
+  \begin{center}
+  \begin{minipage}{0.9\textwidth}
+  \textbf{Abstract.}
+  GeoWebDNS was an early attempt to treat service lookup as a location-aware naming problem rather than a static directory lookup \citep{geowebdns}.
+  GeoDNS routes DNS answers according to inferred client geography or network topology.
+  That is useful for latency reduction, localization, failover, and traffic steering, but it does not fully answer a broader question: where should a given service request actually go?
+  This paper defines \textbf{service location resolution} as the process of mapping a request to the correct digital endpoint, provider, office, or channel based on user location, service intent, authority, coverage area, and availability.
+  It argues that GeoDNS, GeoWebDNS-style lookup, and service location resolution belong in the same stack but solve different layers of the problem.
+  GeoDNS determines the best network ingress.
+  Service location resolution determines the correct service destination.
+  \end{minipage}
+  \end{center}
+  \vspace{1.5em}
+]
+
+\section{Introduction}
+
+Many systems need to answer a user-centered routing question: ``where should this request go?''
+
+For a CDN asset, the answer may be ``the closest healthy edge.''
+For a benefits application, the answer may be ``the county agency with authority over this address.''
+For a clinic finder, the answer may be ``the provider that serves this insurance plan and service area.''
+For a permit workflow, the answer may be ``the city building department, unless the parcel is outside city limits, in which case the county.''
+
+These are related problems, but they are not identical.
+Traditional DNS resolves names to network destinations \citep{rfc1034,rfc1035}.
+GeoDNS adds geographic or topological policy to that resolution.
+But service systems often need a second resolver that understands real-world geography, coverage areas, jurisdiction, business rules, and channels such as web, phone, in-person, or mail.
+
+GeoWebDNS is the historical bridge between those two ideas.
+It applies DNS-like resolution thinking to real-world service lookup \citep{geowebdns}.
+This paper describes that resolver layer and its relationship to GeoDNS.
+
+\section{Definition}
+
+\textbf{GeoDNS} (noun): An operational DNS pattern in which an authoritative DNS service returns different answers based on the inferred location or topology of the querying client or resolver.
+
+\textbf{GeoWebDNS} (proper noun): A location-aware service lookup model associated with the OpenPlans \texttt{geowebdns} project, in which a service namespace and geographic point are used to resolve the correct service URI or endpoint \citep{geowebdns}.
+
+\textbf{Service location resolution} (noun): The process of mapping a request to the correct service destination based on a combination of:
+
+\begin{enumerate}
+  \item \textbf{Service intent}---what the user is trying to do
+  \item \textbf{User location}---address, coordinates, or jurisdiction
+  \item \textbf{Network context}---resolver location, client subnet, region, latency
+  \item \textbf{Authority and coverage}---who serves that user at that place
+  \item \textbf{Availability}---hours, health, channel status, or capacity
+\end{enumerate}
+
+The output of service location resolution is richer than a DNS answer.
+It can include a network endpoint, a provider or agency, a physical office or virtual channel, the rule or geography that justified the selection, and ordered fallbacks.
+
+\begin{equation}
+  \text{ResolveService}(i, l, n, t) \rightarrow \{ s_1, s_2, \dots, s_k \}
+\end{equation}
+
+\noindent where intent $i$, location $l$, network context $n$, and time $t$ are mapped to ranked service targets $s$.
+
+\section{Why DNS Alone Is Not Enough}
+
+\subsection{Network Proximity Is Not Service Authority}
+
+DNS can answer ``which endpoint is closest or healthiest?''
+It usually cannot answer ``which organization has authority to serve this user?''
+
+Those questions diverge often:
+
+\begin{itemize}
+  \item The closest office may not be the office with jurisdiction
+  \item The nearest hospital may not be in-network
+  \item The lowest-latency API region may not be the legally correct data region
+  \item The city nearest a parcel may not govern the parcel
+\end{itemize}
+
+GeoDNS is therefore necessary but incomplete.
+It can route traffic to the right ingress region while still leaving the application to choose the correct service authority.
+
+\subsection{Resolver Geography Is an Imperfect Proxy for User Geography}
+
+GeoDNS decisions are often based on the source IP of the recursive resolver rather than the end user.
+EDNS Client Subnet improves that approximation, but only when resolvers support it and when operators accept its privacy and caching tradeoffs \citep{rfc7871,route53-edns}.
+
+This matters because modern clients may use centralized public resolvers, enterprise DNS forwarders, VPNs, mobile carriers, or browser-level secure DNS.
+As a result, where the DNS query came from is often only an estimate of where the user actually is.
+
+\subsection{Real Services Depend on Polygons, Hierarchies, and Rules}
+
+Real-world service routing usually depends on data that DNS does not model well:
+
+\begin{itemize}
+  \item Service-area polygons
+  \item Jurisdiction boundaries
+  \item Catchment zones
+  \item Eligibility rules
+  \item Office hours
+  \item Channel availability
+  \item Capacity and queue state
+\end{itemize}
+
+DNS records are excellent for endpoint publication and traffic steering.
+They are poor containers for policy-rich service selection.
+
+\section{A Two-Layer Resolver Architecture}
+
+The clean architectural split is:
+
+\begin{enumerate}
+  \item \textbf{GeoDNS} selects the best ingress or regional entry point.
+  \item \textbf{GeoWebDNS-style lookup} resolves the service namespace against the user's location.
+  \item \textbf{Service location resolution} selects the correct provider, office, or channel for the request itself.
+\end{enumerate}
+
+This is effectively a layered ``Service DNS'' architecture.
+
+\subsection{Layer 1: GeoDNS}
+
+Inputs:
+
+\begin{itemize}
+  \item Hostname
+  \item Resolver IP
+  \item Optional EDNS Client Subnet
+  \item Health and latency policy
+\end{itemize}
+
+Outputs:
+
+\begin{itemize}
+  \item \texttt{A} / \texttt{AAAA} records
+  \item Alias targets
+  \item \texttt{HTTPS} / \texttt{SVCB} parameters
+  \item A regional or edge origin
+\end{itemize}
+
+Commercial DNS platforms commonly expose this as geolocation, geoproximity, IP-based, or latency routing \citep{route53-geo}.
+
+\subsection{Layer 2: GeoWebDNS-Style Lookup and Service Resolution}
+
+Inputs:
+
+\begin{itemize}
+  \item Address or coordinates
+  \item Service intent
+  \item Optional user attributes
+  \item Time and availability context
+\end{itemize}
+
+Outputs:
+
+\begin{itemize}
+  \item Correct provider or agency
+  \item Correct digital endpoint
+  \item Correct office or service center
+  \item Correct channel and fallbacks
+\end{itemize}
+
+Typical decisions include which county benefits office serves an address, which clinic is in-network and in-area, or which permit office has authority over a parcel.
+This is the layer where GeoWebDNS is most useful as precedent.
+It reframes service discovery as a resolver problem: given a named service and a location, what is the correct destination?
+
+\subsection{Reference Query Flow}
+
+\begin{enumerate}
+  \item \textbf{GeoDNS lookup}: client resolves the service hostname
+  \item \textbf{Ingress selection}: a regional or edge application endpoint receives the request
+  \item \textbf{Normalization}: address is geocoded to a point \citep{census-geocoder}
+  \item \textbf{Spatial lookup}: service areas or jurisdictions are matched in a spatial database \citep{postgis}
+  \item \textbf{Policy filtering}: authority, availability, and channel rules are applied
+  \item \textbf{Ranking}: a service target list is returned with fallbacks
+\end{enumerate}
+
+The first half optimizes network delivery.
+The second half resolves the actual service destination.
+
+\section{DNS Mechanisms That Matter}
+
+\subsection{A and AAAA with Geographic Policy}
+
+Most GeoDNS deployments still end in \texttt{A} or \texttt{AAAA} answers.
+The policy engine decides which address to return based on geography, latency, topology, or health.
+Commercial DNS platforms commonly expose this as geolocation, geoproximity, IP-based, or latency routing \citep{route53-geo}.
+
+\subsection{SRV and NAPTR}
+
+\texttt{SRV} records publish the host and port for a named service \citep{rfc2782}.
+\texttt{NAPTR} records support rewrite and discovery workflows through DDDS \citep{rfc3403}.
+These records are useful when clients need a protocol-aware way to discover a service endpoint rather than a single host name.
+
+\subsection{SVCB and HTTPS}
+
+\texttt{SVCB} and \texttt{HTTPS} records make service binding richer.
+They can publish alternative endpoints and connection parameters before the client establishes a session \citep{rfc9460}.
+That makes them a good fit for modern application delivery, but they still describe network connection metadata rather than application-layer service authority.
+
+\subsection{EDNS Client Subnet}
+
+EDNS Client Subnet exists because authoritative DNS services often want a better view of end-user topology than the recursive resolver IP alone provides \citep{rfc7871}.
+It improves accuracy for tailored answers, but the tradeoff is additional privacy exposure and more complex caching behavior.
+For service location resolution, this reinforces a core point: DNS geography is approximate and should not be the only basis for business or jurisdictional decisions.
+
+\section{Data Model for Service Location Resolution}
+
+Service location resolution needs data structures that DNS itself does not define.
+
+\subsection{Core Entities}
+
+\begin{description}
+  \item[Service] The thing the user is trying to obtain
+  \item[Provider] The organization offering it
+  \item[Endpoint] A URL, API, phone number, or facility
+  \item[Service area] The polygon, radius, or jurisdiction set where it applies
+  \item[Channel] Web, mobile, phone, in-person, or mail
+  \item[Rule] Authority, eligibility, operating, or fallback logic
+\end{description}
+
+\subsection{Spatial Resolution}
+
+The spatial core is usually a point-in-polygon or distance query:
+
+\begin{lstlisting}[language=SQL]
+WITH request AS (
+  SELECT ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS pt
+)
+SELECT s.name,
+       p.name AS provider,
+       e.channel,
+       e.url,
+       a.rule_basis
+FROM request r
+JOIN service_areas a
+  ON ST_Contains(a.shape, r.pt)
+JOIN services s
+  ON s.id = a.service_id
+JOIN providers p
+  ON p.id = s.provider_id
+LEFT JOIN endpoints e
+  ON e.service_id = s.id
+WHERE s.intent = :intent
+ORDER BY a.authority_rank ASC, e.channel_rank ASC;
+\end{lstlisting}
+
+The important design choice is that \textbf{authority rank} usually sorts before \textbf{distance}.
+The correct answer is often the right service area rather than the nearest point.
+
+\subsection{OpenReferral, Juricode, and Service Lookup}
+
+OpenReferral provides a standard vocabulary for describing organizations, services, locations, contacts, and schedules \citep{openreferral-hsds}.
+That makes it a strong interchange layer for service catalogs, but it does not by itself answer which listed service should serve a specific point.
+
+Juricode complements that gap by resolving a point into its governing jurisdiction stack.
+In a civic service router, that creates a practical division of labor:
+
+\begin{enumerate}
+  \item \textbf{OpenReferral} describes the service inventory
+  \item \textbf{Juricode} determines the authoritative jurisdictional context for the user's location
+  \item \textbf{GeoWebDNS-style lookup} resolves the requested service namespace against that context, plus explicit service-area geometry and availability rules
+\end{enumerate}
+
+That stack is especially useful when service lookup is not merely nearest location but the correct service with authority over this user here.
+
+\subsection{Output Shape}
+
+An application-facing result can be explicit about why a service was selected:
+
+\begin{lstlisting}
+{
+  "request": {
+    "intent": "general_assistance",
+    "address": "300 Hemlock St, Vacaville, CA 95688"
+  },
+  "dns_ingress": {
+    "hostname": "benefits.example.org",
+    "region": "us-west"
+  },
+  "service_target": {
+    "provider": "Solano County Health and Social Services",
+    "channel": "web",
+    "endpoint": "https://benefits.solanocounty.example/apply",
+    "authority_basis": "county jurisdiction",
+    "coverage_basis": "service area polygon",
+    "fallback_rank": 1
+  }
+}
+\end{lstlisting}
+
+That audit trail matters.
+A service router should be able to explain not only where it sent a user, but why.
+
+\section{Applications}
+
+\subsection{Civic and Government Services}
+
+Public services are a strong fit because service delivery is often jurisdiction-bound.
+The system needs to know not just which endpoint is fast, but which agency actually governs the user.
+
+Examples include benefits enrollment, permit workflows, voting administration, 311 systems, and school assignment.
+
+\subsection{Healthcare and Social Services}
+
+Healthcare resolution often depends on overlapping spatial and policy constraints:
+
+\begin{itemize}
+  \item Coverage area
+  \item Plan network
+  \item Specialty
+  \item Referral rules
+  \item Capacity
+\end{itemize}
+
+GeoDNS can land the user in the correct regional stack.
+Service location resolution determines which facility or telehealth channel should actually serve them.
+
+\subsection{Commerce, Logistics, and Fulfillment}
+
+Retail and logistics systems already solve variants of this problem:
+
+\begin{itemize}
+  \item Which store fulfills buy-online-pickup-in-store
+  \item Which warehouse ships a given order
+  \item Which technician territory owns a service call
+\end{itemize}
+
+Again, low-latency ingress and correct fulfillment destination are related but distinct.
+
+\subsection{Multi-Region SaaS with Jurisdictional Rules}
+
+Some applications need both GeoDNS for performance and failover, and location-aware service rules for legal, contractual, or territorial correctness.
+Examples include tax engines, regulated data systems, region-locked media, and jurisdiction-aware civic platforms.
+
+\section{Operational Concerns}
+
+\subsection{Privacy}
+
+GeoDNS uses inferred location.
+EDNS Client Subnet may expose a truncated client subnet.
+Application-level service routing may use exact addresses or coordinates.
+Those are different privacy surfaces and should be governed separately.
+
+\subsection{Caching and Freshness}
+
+DNS answers are cached by resolvers and clients.
+Service resolution data changes for different reasons:
+
+\begin{itemize}
+  \item Boundary updates
+  \item Office closures
+  \item Health checks
+  \item Hours and holiday schedules
+  \item Policy and eligibility changes
+\end{itemize}
+
+The caching model should reflect those differences.
+A short DNS TTL does not solve stale service-area data, and vice versa.
+
+\subsection{Fallback Design}
+
+A robust resolver should define fallback order explicitly:
+
+\begin{enumerate}
+  \item Authoritative in-area service
+  \item Secondary channel for the same provider
+  \item Adjacent service area or overflow provider
+  \item Generic statewide or national endpoint
+  \item Human escalation
+\end{enumerate}
+
+Without an explicit fallback ladder, systems silently degrade into nearest location or default endpoint, which is often wrong.
+
+\subsection{Observability and Auditability}
+
+Routing decisions should be inspectable.
+Logs and traces should capture DNS decision inputs, geocoding result, matching service areas, applied rules, and final ranked results.
+For high-stakes domains such as healthcare, benefits, and public services, explainability is not optional.
+
+\section{Conclusion}
+
+GeoDNS, GeoWebDNS, and service location resolution solve adjacent layers of the same routing problem.
+GeoDNS answers: which network ingress should handle this request?
+GeoWebDNS asks: given this named service and this place, what destination should it resolve to?
+Service location resolution answers: which provider, endpoint, office, or channel should actually serve this user?
+
+Systems that conflate those layers either overload DNS with application policy or force application stacks to rediscover network routing concerns.
+The cleaner design is layered:
+
+\begin{itemize}
+  \item DNS for endpoint publication and traffic steering
+  \item Spatial and policy-aware resolvers for real-world service selection
+\end{itemize}
+
+That is the difference between delivering a packet to the right region and delivering a person to the right service.
+
+\appendix
+
+\section{Standards and Related Systems}
+
+DNS core is defined by RFC 1034 and RFC 1035 \citep{rfc1034,rfc1035}.
+GeoWebDNS is an early, explicit attempt to apply DNS-style resolution ideas to geographic service lookup \citep{geowebdns}.
+SRV records provide service location publication in DNS \citep{rfc2782}.
+NAPTR and DDDS support rewrite-driven service discovery \citep{rfc3403}.
+EDNS Client Subnet documents how tailored DNS answers can incorporate client network hints, together with privacy and caching tradeoffs \citep{rfc7871}.
+SVCB and HTTPS records provide richer service binding metadata for modern clients \citep{rfc9460}.
+Commercial GeoDNS systems, such as Amazon Route 53 geolocation routing, illustrate how these ideas are operationalized in production DNS platforms \citep{route53-geo,route53-edns}.
+OpenReferral provides a common structure for service, organization, and location records \citep{openreferral-hsds}.
+For application-layer service resolution, representative building blocks include the U.S. Census Geocoding Services API, PostGIS, and Juricode-style jurisdiction resolution \citep{census-geocoder,postgis}.
+
+\bibliographystyle{plainnat}
+
+{\small\sloppy
+\begin{thebibliography}{12}
+
+\bibitem[{Mockapetris(1987a)}]{rfc1034}
+Mockapetris, P.
+\newblock \textit{Domain Names - Concepts and Facilities}.
+\newblock RFC 1034, November 1987.
+\newblock \url{https://www.rfc-editor.org/info/rfc1034}
+
+\bibitem[{Mockapetris(1987b)}]{rfc1035}
+Mockapetris, P.
+\newblock \textit{Domain Names - Implementation and Specification}.
+\newblock RFC 1035, November 1987.
+\newblock \url{https://www.rfc-editor.org/info/rfc1035}
+
+\bibitem[{OpenPlans(n.d.)}]{geowebdns}
+OpenPlans.
+\newblock \textit{GeoWebDNS}.
+\newblock GitHub repository, accessed March 15, 2026.
+\newblock \url{https://github.com/openplans/geowebdns}
+
+\bibitem[{Gulbrandsen et al.(2000)}]{rfc2782}
+Gulbrandsen, A., Vixie, P., and Esibov, L.
+\newblock \textit{A DNS RR for specifying the location of services (DNS SRV)}.
+\newblock RFC 2782, February 2000.
+\newblock \url{https://www.rfc-editor.org/info/rfc2782}
+
+\bibitem[{Mealling(2002)}]{rfc3403}
+Mealling, M.
+\newblock \textit{Dynamic Delegation Discovery System (DDDS) Part Three: The Domain Name System (DNS) Database}.
+\newblock RFC 3403, October 2002.
+\newblock \url{https://www.rfc-editor.org/info/rfc3403}
+
+\bibitem[{Contavalli et al.(2016)}]{rfc7871}
+Contavalli, C., van der Gaast, W., Lawrence, D., and Kumari, W.
+\newblock \textit{Client Subnet in DNS Queries}.
+\newblock RFC 7871, May 2016.
+\newblock \url{https://www.rfc-editor.org/info/rfc7871}
+
+\bibitem[{Schwartz et al.(2023)}]{rfc9460}
+Schwartz, B., Bishop, M., and Nygren, E.
+\newblock \textit{Service Binding and Parameter Specification via the DNS (SVCB and HTTPS Resource Records)}.
+\newblock RFC 9460, November 2023.
+\newblock \url{https://www.rfc-editor.org/info/rfc9460}
+
+\bibitem[{Amazon Web Services(2026a)}]{route53-geo}
+Amazon Web Services.
+\newblock \textit{Geolocation routing}.
+\newblock Amazon Route 53 Developer Guide, accessed March 15, 2026.
+\newblock \url{https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy-geo.html}
+
+\bibitem[{Amazon Web Services(2026b)}]{route53-edns}
+Amazon Web Services.
+\newblock \textit{How Amazon Route 53 uses EDNS0 to estimate the location of a user}.
+\newblock Amazon Route 53 Developer Guide, accessed March 15, 2026.
+\newblock \url{https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy-edns0.html}
+
+\bibitem[{Open Referral(2026)}]{openreferral-hsds}
+Open Referral.
+\newblock \textit{What is the Human Services Data Specification (HSDS)?}
+\newblock Accessed March 15, 2026.
+\newblock \url{https://docs.openreferral.org/en/latest/hsds/what_is_hsds.html}
+
+\bibitem[{U.S. Census Bureau(2026)}]{census-geocoder}
+U.S. Census Bureau.
+\newblock \textit{Geocoding Services API}.
+\newblock Accessed March 15, 2026.
+\newblock \url{https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html}
+
+\bibitem[{PostGIS Project(2026)}]{postgis}
+PostGIS Project.
+\newblock \textit{Official Manual}.
+\newblock Accessed March 15, 2026.
+\newblock \url{https://postgis.net/documentation/manual/}
+
+\end{thebibliography}
+}
+
+\end{document}
